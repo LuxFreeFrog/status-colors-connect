@@ -1,0 +1,10 @@
+node_modules/
+.playwright-mcp/
+data.json
+.env
+*.log
+*.err
+lt_out.txt
+lt_err.txt
+tunnel.log
+tunnel.err

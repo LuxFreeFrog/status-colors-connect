@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Status Colors — Settings</title>
+
+  <!-- Atlassian Connect JS bridge — required in every Connect iframe -->
+  <script src="https://connect-cdn.atl-paas.net/all.js" data-options="resize:true"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      color: #172B4D;
+      padding: 24px;
+      background: #fff;
+    }
+
+    h1 { font-size: 20px; margin-bottom: 4px; }
+    .subtitle { color: #6B778C; margin-bottom: 24px; }
+
+    table { width: 100%; border-collapse: collapse; }
+    th {
+      text-align: left;
+      padding: 8px 12px;
+      border-bottom: 2px solid #DFE1E6;
+      color: #6B778C;
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+    }
+    td { padding: 8px 12px; border-bottom: 1px solid #F4F5F7; vertical-align: middle; }
+    tr:hover td { background: #F4F5F7; }
+
+    .category-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 3px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .color-cell { display: flex; align-items: center; gap: 10px; }
+    input[type="color"] {
+      width: 36px; height: 28px;
+      border: 1px solid #DFE1E6;
+      border-radius: 4px;
+      cursor: pointer;
+      padding: 2px;
+    }
+    .hex-input {
+      width: 80px;
+      border: 1px solid #DFE1E6;
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-family: monospace;
+      font-size: 13px;
+    }
+    .hex-input:focus { outline: none; border-color: #0052CC; }
+
+    .enable-toggle { cursor: pointer; }
+
+    .preview-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 3px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+      min-width: 70px;
+      text-align: center;
+    }
+
+    .actions {
+      margin-top: 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .btn-save {
+      background: #0052CC;
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      padding: 8px 20px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn-save:hover { background: #0065FF; }
+    .btn-save:disabled { background: #B3D4FF; cursor: default; }
+
+    .btn-reset {
+      background: none;
+      border: 1px solid #DFE1E6;
+      border-radius: 4px;
+      padding: 8px 16px;
+      font-size: 14px;
+      cursor: pointer;
+      color: #172B4D;
+    }
+    .btn-reset:hover { background: #F4F5F7; }
+
+    .msg { font-size: 14px; }
+    .msg.ok  { color: #00875A; }
+    .msg.err { color: #DE350B; }
+
+    #loader { color: #6B778C; padding: 40px 0; text-align: center; }
+  </style>
+</head>
+<body>
+
+<h1>Status Colors</h1>
+<p class="subtitle">Configure a custom color for each Jira status. Changes apply to the whole site instantly — no browser extension needed.</p>
+
+<div id="loader">Loading statuses…</div>
+<table id="table" style="display:none">
+  <thead>
+    <tr>
+      <th>Status</th>
+      <th>Category</th>
+      <th>Custom color</th>
+      <th>Enable</th>
+      <th>Preview</th>
+    </tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+</table>
+
+<div class="actions">
+  <button class="btn-save" onclick="saveColors()">Save settings</button>
+  <button class="btn-reset" onclick="resetAll()">Reset all</button>
+  <span class="msg" id="msg"></span>
+</div>
+
+<script>
+  const BASE_URL = window.location.origin;
+
+  // Category → default background color (Jira defaults)
+  const CATEGORY_COLORS = {
+    'To Do':       '#42526E',
+    'In Progress': '#0052CC',
+    'Done':        '#00875A'
+  };
+
+  let statuses = [];
+  let savedColors = {};
+
+  // ── Load data ──────────────────────────────────────────────────────────────
+  Promise.all([
+    AP.request('/rest/api/2/status'),
+    AP.request(BASE_URL + '/api/colors')
+  ]).then(([statusResp, colorsResp]) => {
+    statuses     = JSON.parse(statusResp.body);
+    savedColors  = JSON.parse(colorsResp.body).colors || {};
+    renderTable();
+  }).catch(() => {
+    document.getElementById('loader').textContent = 'Failed to load — please refresh.';
+  });
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  function renderTable() {
+    const tbody = document.getElementById('tbody');
+    tbody.innerHTML = '';
+
+    statuses.forEach(status => {
+      const key     = status.name.toUpperCase();
+      const catName = status.statusCategory?.name || 'To Do';
+      const catColor = CATEGORY_COLORS[catName] || '#42526E';
+      const saved   = savedColors[key];
+      const color   = saved || catColor;
+      const enabled = !!saved;
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${escHtml(status.name)}</strong></td>
+        <td>
+          <span class="category-badge" style="background:${catColor}">
+            ${escHtml(catName)}
+          </span>
+        </td>
+        <td>
+          <div class="color-cell">
+            <input type="color" id="color_${status.id}"
+                   value="${color}"
+                   oninput="syncHex('${status.id}')"
+                   onchange="updatePreview('${status.id}')">
+            <input type="text" class="hex-input" id="hex_${status.id}"
+                   value="${color}" maxlength="7"
+                   oninput="syncPicker('${status.id}')">
+          </div>
+        </td>
+        <td>
+          <input type="checkbox" class="enable-toggle" id="en_${status.id}"
+                 ${enabled ? 'checked' : ''}
+                 onchange="updatePreview('${status.id}')">
+        </td>
+        <td>
+          <span class="preview-badge" id="prev_${status.id}"
+                style="background:${enabled ? color : catColor}">
+            ${escHtml(status.name)}
+          </span>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    document.getElementById('loader').style.display = 'none';
+    document.getElementById('table').style.display  = '';
+  }
+
+  // ── Sync color picker ↔ hex input ─────────────────────────────────────────
+  function syncHex(id) {
+    const val = document.getElementById('color_' + id).value;
+    document.getElementById('hex_' + id).value = val;
+    updatePreview(id);
+  }
+
+  function syncPicker(id) {
+    const val = document.getElementById('hex_' + id).value;
+    if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+      document.getElementById('color_' + id).value = val;
+      updatePreview(id);
+    }
+  }
+
+  function updatePreview(id) {
+    const color   = document.getElementById('color_' + id).value;
+    const enabled = document.getElementById('en_' + id).checked;
+    const preview = document.getElementById('prev_' + id);
+    const status  = statuses.find(s => s.id === id);
+    const catColor = CATEGORY_COLORS[status?.statusCategory?.name] || '#42526E';
+    preview.style.background = enabled ? color : catColor;
+  }
+
+  // ── Save ──────────────────────────────────────────────────────────────────
+  function saveColors() {
+    const colors = {};
+    statuses.forEach(status => {
+      const enabled = document.getElementById('en_' + status.id)?.checked;
+      const color   = document.getElementById('color_' + status.id)?.value;
+      if (enabled && color) {
+        colors[status.name.toUpperCase()] = color;
+      }
+    });
+
+    const btn = document.querySelector('.btn-save');
+    btn.disabled = true;
+    setMsg('');
+
+    AP.request({
+      url:         BASE_URL + '/api/colors',
+      type:        'POST',
+      contentType: 'application/json',
+      data:        JSON.stringify({ colors }),
+      success() {
+        savedColors = colors;
+        btn.disabled = false;
+        setMsg('Saved!', 'ok');
+      },
+      error() {
+        btn.disabled = false;
+        setMsg('Save failed. Please try again.', 'err');
+      }
+    });
+  }
+
+  // ── Reset ─────────────────────────────────────────────────────────────────
+  function resetAll() {
+    statuses.forEach(status => {
+      const en = document.getElementById('en_' + status.id);
+      if (en) { en.checked = false; updatePreview(status.id); }
+    });
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  function setMsg(text, type) {
+    const el = document.getElementById('msg');
+    el.textContent = text;
+    el.className = 'msg ' + (type || '');
+    if (text) setTimeout(() => { if (el.textContent === text) el.textContent = ''; }, 3000);
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+</script>
+</body>
+</html>

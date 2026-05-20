@@ -1,0 +1,15 @@
+{
+  "name": "status-colors-connect",
+  "version": "1.0.0",
+  "description": "Atlassian Connect app — customize Jira status colors",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.2",
+    "body-parser": "^1.20.2"
+  }
+}
